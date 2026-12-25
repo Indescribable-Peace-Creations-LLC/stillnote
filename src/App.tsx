@@ -114,11 +114,11 @@ export default function App() {
       {storageMessage ? <div className="banner error">{storageMessage}</div> : null}
       <header className="topbar">
         <Link className="brand" to={liveNotes(library).length ? '/library' : '/'}>{APP_NAME}</Link>
-        <nav className="menu">
-          <Link className="button" to="/library">Library</Link>
-          <Link className="button" to="/import">Import</Link>
-          <Link className="button" to="/pricing">Pricing</Link>
-          <Link className="button" to="/settings">Settings</Link>
+        <nav className="menu" aria-label="Primary">
+          <Link to="/library" aria-current={location.pathname.startsWith('/library') || location.pathname.startsWith('/note/') || location.pathname === '/trash' ? 'page' : undefined}>Library</Link>
+          <Link to="/import" aria-current={location.pathname === '/' || location.pathname === '/import' ? 'page' : undefined}>Import</Link>
+          <Link to="/pricing" aria-current={location.pathname === '/pricing' ? 'page' : undefined}>Pricing</Link>
+          <Link to="/settings" aria-current={location.pathname === '/settings' || location.pathname === '/report' ? 'page' : undefined}>Settings</Link>
         </nav>
       </header>
       <Routes>
@@ -133,8 +133,7 @@ export default function App() {
         <Route path="/trash" element={<LibraryScreen library={library} onChange={refresh} trash />} />
       </Routes>
       <footer className="footer">
-        Independent tool. Not affiliated with or endorsed by Mem. Your notes stay in this browser. Export any time.
-        {' '}Version {APP_VERSION}
+        Independent tool. Not affiliated with or endorsed by Mem. Version {APP_VERSION}
       </footer>
     </div>
   )
@@ -216,9 +215,8 @@ function Landing({ library, onImported }: { library: LibraryState; onImported: (
   return (
     <main className="landing">
       <section className="hero">
-        <p className="muted">Continuity for notes exported from Mem</p>
-        <h1>Your notes, still here.</h1>
-        <p className="lede">Drop in your Mem export ZIP. Get your notes, collections, links, and attachments back in this browser, then export a clean Markdown ZIP any time.</p>
+        <h1>Import a Mem export</h1>
+        <p className="lede">Drop the ZIP from Mem’s My Computer export. Notes, collections, links, and attachments stay in this browser.</p>
       </section>
       <div
         className={`dropzone${drag ? ' active' : ''}`}
@@ -227,9 +225,9 @@ function Landing({ library, onImported }: { library: LibraryState; onImported: (
         onDrop={onDrop}
       >
         <p><strong>Import your Mem export (ZIP)</strong></p>
-        <p className="muted">Also accepts an unzipped export folder or loose .md files. Parsing stays in this browser; nothing is uploaded.</p>
+        <p className="muted">Also accepts an unzipped export folder or loose .md files. Parsing stays in this browser.</p>
         <div className="actions">
-          <button className="primary" type="button" onClick={() => zipInput.current?.click()}>Choose ZIP</button>
+          <button className="primary" type="button" onClick={() => zipInput.current?.click()}>Choose ZIP file</button>
           <button type="button" onClick={() => folderInput.current?.click()}>Choose unzipped folder</button>
           <button type="button" onClick={() => mdInput.current?.click()}>Choose Markdown files</button>
           <button type="button" onClick={() => {
@@ -239,7 +237,7 @@ function Landing({ library, onImported }: { library: LibraryState; onImported: (
               .catch((err: unknown) => setError(err instanceof Error ? err.message : 'Sample import failed'))
           }}>Try sample export</button>
         </div>
-        <p className="muted">{SAMPLE_LABEL}</p>
+        <p className="sample-note">{SAMPLE_LABEL}</p>
         <input ref={zipInput} hidden type="file" accept=".zip,.enex,.md,application/zip" onChange={(event) => void parseFiles([...(event.target.files ?? [])])} />
         <input
           ref={(node) => {
@@ -257,7 +255,7 @@ function Landing({ library, onImported }: { library: LibraryState; onImported: (
         <input ref={mdInput} hidden type="file" accept=".md,.markdown,text/markdown" multiple onChange={(event) => void parseFiles([...(event.target.files ?? [])])} />
       </div>
       {progress ? (
-        <div className="card">
+        <div className="progress-block">
           <p>{progress.label} ({progress.done}/{progress.total})</p>
           <div className="progress"><span style={{ width: `${Math.round((progress.done / Math.max(progress.total, 1)) * 100)}%` }} /></div>
         </div>
@@ -273,7 +271,14 @@ function Landing({ library, onImported }: { library: LibraryState; onImported: (
           onImport={() => void commit()}
         />
       ) : null}
-      <p className="trust">Your notes stay in this browser. Export any time. Independent tool. Not affiliated with or endorsed by Mem.</p>
+      <section className="how">
+        <h2>What the ZIP contains</h2>
+        <p>Mem’s My Computer export holds Markdown notes, collection indexes, and attachments. Stillnote reads that ZIP here and keeps a preview on screen until you click Import.</p>
+      </section>
+      <section className="trust-block">
+        <h2>Where the notes stay</h2>
+        <p>Your notes stay in this browser. Export any time. Independent tool. Not affiliated with or endorsed by Mem.</p>
+      </section>
       <PricingScreen compact />
     </main>
   )
@@ -299,18 +304,18 @@ function PreviewCard({
       <h2>Import preview</h2>
       <p className="muted">Nothing is saved until you click Import. Source: {preview.sourceLabel}{preview.outerFolder ? ` (outer folder ${preview.outerFolder})` : ''}</p>
       <div className="counts">
-        <div className="count"><strong>{preview.notes.length}</strong> notes</div>
-        <div className="count"><strong>{preview.collections.length}</strong> collections</div>
-        <div className="count"><strong>{preview.attachments.length}</strong> attachments</div>
-        <div className="count"><strong>{preview.imageCount}</strong> images</div>
-        <div className="count"><strong>{preview.pdfCount}</strong> PDFs</div>
-        <div className="count"><strong>{preview.audioCount}</strong> audio files</div>
-        <div className="count"><strong>{preview.unresolvedLinks.length}</strong> unresolved links</div>
-        <div className="count"><strong>{preview.missingAttachments.length}</strong> missing attachments</div>
-        <div className="count"><strong>{preview.duplicateFilenames.length}</strong> duplicate filenames</div>
-        <div className="count"><strong>{preview.skippedFiles.length}</strong> skipped files</div>
-        <div className="count"><strong>{preview.exportReport ? 'Yes' : 'No'}</strong> export-report.md</div>
-        <div className="count"><strong>{preview.malformedFrontmatterPaths.length}</strong> malformed frontmatter</div>
+        <div className="count"><span>Notes</span><strong>{preview.notes.length}</strong></div>
+        <div className="count"><span>Collections</span><strong>{preview.collections.length}</strong></div>
+        <div className="count"><span>Attachments</span><strong>{preview.attachments.length}</strong></div>
+        <div className="count"><span>Images</span><strong>{preview.imageCount}</strong></div>
+        <div className="count"><span>PDFs</span><strong>{preview.pdfCount}</strong></div>
+        <div className="count"><span>Audio files</span><strong>{preview.audioCount}</strong></div>
+        <div className="count"><span>Unresolved links</span><strong>{preview.unresolvedLinks.length}</strong></div>
+        <div className="count"><span>Missing attachments</span><strong>{preview.missingAttachments.length}</strong></div>
+        <div className="count"><span>Duplicate filenames</span><strong>{preview.duplicateFilenames.length}</strong></div>
+        <div className="count"><span>Skipped files</span><strong>{preview.skippedFiles.length}</strong></div>
+        <div className="count"><span>export-report.md</span><strong>{preview.exportReport ? 'Yes' : 'No'}</strong></div>
+        <div className="count"><span>Malformed frontmatter</span><strong>{preview.malformedFrontmatterPaths.length}</strong></div>
       </div>
       {preview.exportReport ? (
         <details>
@@ -355,8 +360,8 @@ function LibraryScreen({
   const notePath = location.pathname.startsWith('/note/') ? decodeURIComponent(location.pathname.slice('/note/'.length)) : null
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<SortOrder>('edited')
-  const [mobilePane, setMobilePane] = useState<'collections' | 'list' | 'note'>(notePath ? 'note' : 'list')
-  const displayPane = notePath && mobilePane === 'list' ? 'note' : mobilePane
+  const [showCollections, setShowCollections] = useState(false)
+  const displayPane = notePath ? 'note' : showCollections ? 'collections' : 'list'
   const searchRef = useRef<HTMLInputElement>(null)
   const notes = trash ? library.notes.filter((note) => note.trashed) : liveNotes(library)
   const selected = library.notes.find((note) => note.path === notePath) ?? null
@@ -403,9 +408,9 @@ function LibraryScreen({
       <aside className="sidebar">
         <div className="pane-header">
           <strong>Collections</strong>
-          <button className="mobile-only" type="button" onClick={() => setMobilePane('list')}>Notes</button>
+          <button className="mobile-only" type="button" onClick={() => setShowCollections(false)}>Show notes</button>
         </div>
-        <button className={`nav${collectionId === 'all' && !trash ? ' active' : ''}`} type="button" onClick={() => { navigate('/library'); setMobilePane('list') }}>All notes ({liveNotes(library).length})</button>
+        <button className={`nav${collectionId === 'all' && !trash ? ' active' : ''}`} type="button" onClick={() => { navigate('/library'); setShowCollections(false) }}>All notes ({liveNotes(library).length})</button>
         {library.collections.map((collection) => {
           const count = liveNotes(library).filter((note) => note.collections.includes(collection.id)).length
           return (
@@ -413,16 +418,16 @@ function LibraryScreen({
               key={collection.id}
               className={`nav${collectionId === collection.id ? ' active' : ''}`}
               type="button"
-              onClick={() => { navigate(`/library/${encodeURIComponent(collection.id)}`); setMobilePane('list') }}
+              onClick={() => { navigate(`/library/${encodeURIComponent(collection.id)}`); setShowCollections(false) }}
             >
               {collection.name} ({count})
             </button>
           )
         })}
-        <button className={`nav${collectionId === 'none' ? ' active' : ''}`} type="button" onClick={() => { navigate('/library/none'); setMobilePane('list') }}>
+        <button className={`nav${collectionId === 'none' ? ' active' : ''}`} type="button" onClick={() => { navigate('/library/none'); setShowCollections(false) }}>
           No collection ({liveNotes(library).filter((note) => note.collections.length === 0).length})
         </button>
-        <button className={`nav${trash ? ' active' : ''}`} type="button" onClick={() => { navigate('/trash'); setMobilePane('list') }}>
+        <button className={`nav${trash ? ' active' : ''}`} type="button" onClick={() => { navigate('/trash'); setShowCollections(false) }}>
           Trash ({library.notes.filter((note) => note.trashed).length})
         </button>
         <div className="pane-header">
@@ -435,7 +440,7 @@ function LibraryScreen({
       </aside>
       <section className="note-list">
         <div className="toolbar">
-          <button className="mobile-only" type="button" onClick={() => setMobilePane('collections')}>Collections</button>
+          <button className="mobile-only" type="button" onClick={() => setShowCollections(true)}>Show collections</button>
           <div className="search-box">
             <label className="search-label" htmlFor="note-search">Search</label>
             <input
@@ -457,7 +462,7 @@ function LibraryScreen({
               navigate(`/note/${encodeURIComponent(note.path)}`)
             })
           }}>New note</button>
-          <button type="button" onClick={() => void exportAll()}>Export all</button>
+          <button type="button" onClick={() => void exportAll()}>Export library ZIP</button>
         </div>
         {query.trim() && hits.length === 0 ? (
           <div className="empty">
@@ -470,7 +475,7 @@ function LibraryScreen({
             key={note.id}
             className={`note-row${selected?.id === note.id ? ' active' : ''}`}
             type="button"
-            onClick={() => { navigate(`/note/${encodeURIComponent(note.path)}`); setMobilePane('note') }}
+            onClick={() => { navigate(`/note/${encodeURIComponent(note.path)}`); setShowCollections(false) }}
           >
             <strong>{displayTitle(note, notes)}</strong>
             {query.trim() ? <small><Highlighted text={hits.find((hit) => hit.id === note.id)?.snippet ?? ''} query={query} /></small> : <small>{note.path}</small>}
@@ -485,12 +490,12 @@ function LibraryScreen({
             note={selected}
             library={library}
             trash={viewingTrash}
-            onBack={() => { setMobilePane('list'); navigate(trash ? '/trash' : collectionId === 'all' ? '/library' : `/library/${encodeURIComponent(collectionId)}`) }}
+            onBack={() => { setShowCollections(false); navigate(trash ? '/trash' : collectionId === 'all' ? '/library' : `/library/${encodeURIComponent(collectionId)}`) }}
             onChange={onChange}
           />
         ) : (
           <div className="empty">
-            <button className="mobile-only" type="button" onClick={() => setMobilePane('list')}>Back to notes</button>
+            <button className="mobile-only" type="button" onClick={() => setShowCollections(false)}>Back to notes</button>
             <p>Select a note, or create one with New note.</p>
           </div>
         )}
@@ -579,17 +584,17 @@ function NotePane({
   return (
     <>
       <div className="toolbar">
-        <button className="mobile-only" type="button" onClick={() => { void flush(); onBack() }}>Back</button>
+        <button className="mobile-only" type="button" onClick={() => { void flush(); onBack() }}>Back to notes</button>
         <strong>{note.title}</strong>
         <span className="muted">{statusLabel}</span>
-        {!trash ? <button type="button" onClick={() => { if (editing) void flush(); setEditing((value) => !value) }}>{editing ? 'Read' : 'Edit'}</button> : null}
-        <button type="button" onClick={() => downloadBlob(new Blob([singleNoteMarkdown(note)], { type: 'text/markdown' }), singleNoteFileName(note))}>Export .md</button>
+        {!trash ? <button type="button" onClick={() => { if (editing) void flush(); setEditing((value) => !value) }}>{editing ? 'Read note' : 'Edit note'}</button> : null}
+        <button type="button" onClick={() => downloadBlob(new Blob([singleNoteMarkdown(note)], { type: 'text/markdown' }), singleNoteFileName(note))}>Export note file</button>
         {!trash ? <button type="button" onClick={() => { void trashNote(note).then(() => onChange()).then(() => navigate('/library')) }}>Move to Trash</button> : null}
-        {trash ? <button type="button" onClick={() => { void restoreNote(note).then(() => onChange()).then(() => navigate('/library')) }}>Restore</button> : null}
+        {trash ? <button type="button" onClick={() => { void restoreNote(note).then(() => onChange()).then(() => navigate('/library')) }}>Restore note</button> : null}
         {trash ? <button className="danger" type="button" onClick={() => {
           if (!window.confirm('Permanently delete this note? This cannot be undone.')) return
           void permanentlyDeleteNote(note.id).then(() => onChange()).then(() => navigate('/trash'))
-        }}>Delete forever</button> : null}
+        }}>Delete note forever</button> : null}
       </div>
       {!trash ? (
         <div className="toolbar">
@@ -600,14 +605,15 @@ function NotePane({
               return (
                 <button
                   key={collection.id}
-                  className="chip"
+                  className={active ? 'chip active' : 'chip'}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => {
                     const next = active ? note.collections.filter((id) => id !== collection.id) : [...note.collections, collection.id]
                     void setNoteCollections(note, next).then(() => onChange())
                   }}
                 >
-                  {active ? '✓ ' : '+ '}{collection.name}
+                  {collection.name}
                 </button>
               )
             })}
@@ -659,64 +665,79 @@ function SettingsScreen({ library, onChange }: { library: LibraryState; onChange
   return (
     <main className="settings">
       <h1>Settings</h1>
-      <div className="card">
+      <section>
+        <h2>Storage in this browser</h2>
         <p>Your notes live in this browser only. Clearing site data deletes them. Export regularly.</p>
         <p>Storage engine: {usingMemoryStore() ? 'in-memory fallback' : 'IndexedDB'}.</p>
-        {library.meta.exportReport ? <p><Link to="/report">Open imported export-report.md</Link></p> : <p className="muted">No export-report.md was imported.</p>}
+        {library.meta.exportReport ? <p><Link to="/report">Open export-report.md</Link></p> : <p className="muted">No export-report.md was imported.</p>}
         <div className="actions">
           <button type="button" onClick={() => {
             void exportLibraryZip(library).then((zip) => downloadBlob(zipBlob(zip), exportFileName()))
-          }}>Export all</button>
-          {library.collections.map((collection) => (
-            <span key={collection.id} className="chip">
-              {collection.name}
-              <button type="button" onClick={() => {
-                const name = window.prompt('Rename collection', collection.name)
-                if (!name?.trim()) return
-                void renameCollection(collection, name.trim(), library.notes).then(() => onChange())
-              }}>Rename</button>
-              <button type="button" onClick={() => {
-                if (!window.confirm(`Delete collection “${collection.name}”? Notes stay in the library.`)) return
-                void removeCollection(collection, library.notes).then(() => onChange())
-              }}>Delete</button>
-            </span>
-          ))}
+          }}>Export library ZIP</button>
         </div>
-      </div>
-      <div className="card">
+      </section>
+      <section>
+        <h2>Collections</h2>
+        {library.collections.length === 0 ? <p className="muted">No collections yet.</p> : (
+          <div className="collection-admin">
+            {library.collections.map((collection) => (
+              <div className="collection-admin-row" key={collection.id}>
+                <span>{collection.name}</span>
+                <button type="button" onClick={() => {
+                  const name = window.prompt('Rename collection', collection.name)
+                  if (!name?.trim()) return
+                  void renameCollection(collection, name.trim(), library.notes).then(() => onChange())
+                }}>Rename collection</button>
+                <button type="button" onClick={() => {
+                  if (!window.confirm(`Delete collection “${collection.name}”? Notes stay in the library.`)) return
+                  void removeCollection(collection, library.notes).then(() => onChange())
+                }}>Delete collection</button>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+      <section>
         <h2>Delete all my data from this browser</h2>
         <p>This removes notes, collections, attachments, and import metadata from Stillnote in this browser.</p>
         <button className="danger" type="button" onClick={() => {
           if (!window.confirm('Delete all Stillnote data from this browser?')) return
           void wipeLibrary().then(() => onChange()).then(() => navigate('/'))
         }}>Delete all my data</button>
-      </div>
+      </section>
     </main>
   )
 }
 
 function PricingScreen({ compact = false }: { compact?: boolean }) {
-  return (
-    <section className={compact ? '' : 'pricing'}>
+  const body = (
+    <>
       {!compact ? <h1>Pricing and FAQ</h1> : <h2>Pricing and FAQ</h2>}
-      <div className="card">
-        <h3>Free (local) — $0</h3>
-        <p>Import, browse, search, edit, quick capture, and export in one browser. This is the launch tier.</p>
+      <div className="price-now">
+        <p className="price-amount">$0</p>
+        <div>
+          <h3>Free local tier</h3>
+          <p>Import, browse, search, edit, and export in this browser. This is the launch tier. No checkout.</p>
+        </div>
       </div>
-      <div className="card">
-        <h3>Continuity — $9/mo planned</h3>
-        <p>Hosted sync across devices, automatic backups, and larger storage. Coming soon. No checkout in v1.</p>
+      <div className="price-later">
+        <div>
+          <h3>Continuity, $9/mo planned</h3>
+          <p>Hosted sync across devices, automatic backups, and larger storage. Coming soon. No checkout in v1.</p>
+        </div>
+        <div>
+          <h3>Archive, $29 once planned</h3>
+          <p>Optional one-time hosted backup of an imported library plus a clean export. Coming soon. No payment flow in v1.</p>
+        </div>
       </div>
-      <div className="card">
-        <h3>Archive — $29 once, planned</h3>
-        <p>Optional one-time hosted backup of an imported library plus clean export. Coming soon. No payment flow in v1.</p>
-      </div>
-      <div className="card">
+      <div className="faq">
         <h3>FAQ</h3>
-        <p>Stillnote is independent and not affiliated with or endorsed by Mem. v1 stores notes only in this browser. There are no accounts, no AI chat, and no server upload of your export.</p>
+        <p>Stillnote is independent and not affiliated with or endorsed by Mem.</p>
+        <p>This version stores notes only in this browser. There are no accounts, no AI chat, and no server upload of your export.</p>
       </div>
-    </section>
+    </>
   )
+  return compact ? <section className="pricing-block">{body}</section> : <main className="pricing">{body}</main>
 }
 
 function ReportScreen({ report }: { report: string | null }) {
