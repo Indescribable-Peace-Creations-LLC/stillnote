@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent, type FormEvent, type MouseEvent } from 'react'
 import { Link, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { APP_NAME, APP_VERSION } from './version.ts'
 import { requestPersistence, usingMemoryStore } from './lib/db.ts'
@@ -20,7 +20,7 @@ import {
 import { filesToEntries, fileToBytes, assertImportableName } from './lib/files.ts'
 import { previewEntries, previewZip } from './lib/importer.ts'
 import { planImport } from './lib/plan.ts'
-import { ImportError, type ImportConflict, type ImportPreview, type NoteRecord, type SaveStatus, type SortOrder } from './lib/types.ts'
+import { ImportError, type CollectionRecord, type ImportConflict, type ImportPreview, type NoteRecord, type SaveStatus, type SortOrder } from './lib/types.ts'
 import { createSearchIndex, searchNotes } from './lib/search.ts'
 import { renderMarkdown } from './lib/markdown.ts'
 import { buildCollectionIndex, exportFileName, exportLibraryZip, singleNoteFileName, singleNoteMarkdown, zipBlob } from './lib/exporter.ts'
@@ -59,6 +59,146 @@ function displayTitle(note: NoteRecord, notes: NoteRecord[]): string {
     return folder ? `${note.title} (${folder})` : note.title
   }
   return note.title
+}
+
+function skipToMain(event: MouseEvent<HTMLAnchorElement>) {
+  event.preventDefault()
+  const main = document.getElementById('main-content')
+  main?.focus()
+}
+
+async function exportLibraryWithStatus(
+  library: LibraryState,
+  setStatus: (value: string) => void,
+  setBusy: (value: boolean) => void,
+) {
+  setBusy(true)
+  setStatus('Exporting library ZIP')
+  try {
+    const zip = await exportLibraryZip(library)
+    downloadBlob(zipBlob(zip), exportFileName())
+    setStatus('Library ZIP downloaded')
+  } catch {
+    setStatus('The library ZIP could not be exported. Click Export library ZIP and try again.')
+  } finally {
+    setBusy(false)
+  }
+}
+
+function ConfirmDialog({
+  open,
+  title,
+  message,
+  confirmLabel,
+  cancelLabel,
+  danger = false,
+  onConfirm,
+  onCancel,
+}: {
+  open: boolean
+  title: string
+  message: string
+  confirmLabel: string
+  cancelLabel: string
+  danger?: boolean
+  onConfirm: () => void
+  onCancel: () => void
+}) {
+  const ref = useRef<HTMLDialogElement>(null)
+  const titleId = useId()
+
+  useEffect(() => {
+    const node = ref.current
+    if (!node) return
+    if (open && !node.open) node.showModal()
+    if (!open && node.open) node.close()
+  }, [open])
+
+  return (
+    <dialog
+      ref={ref}
+      className="app-dialog"
+      aria-labelledby={titleId}
+      onClose={(event) => {
+        const value = event.currentTarget.returnValue
+        event.currentTarget.returnValue = ''
+        if (value === 'confirm') onConfirm()
+        else onCancel()
+      }}
+    >
+      <h1 id={titleId}>{title}</h1>
+      <p>{message}</p>
+      <form method="dialog" className="actions">
+        <button value="cancel" autoFocus>{cancelLabel}</button>
+        <button className={danger ? 'danger' : 'primary'} value="confirm">{confirmLabel}</button>
+      </form>
+    </dialog>
+  )
+}
+
+function PromptDialog({
+  open,
+  title,
+  label,
+  initialValue,
+  confirmLabel,
+  onConfirm,
+  onCancel,
+}: {
+  open: boolean
+  title: string
+  label: string
+  initialValue: string
+  confirmLabel: string
+  onConfirm: (value: string) => void
+  onCancel: () => void
+}) {
+  const ref = useRef<HTMLDialogElement>(null)
+  const titleId = useId()
+  const inputId = useId()
+  const [value, setValue] = useState(initialValue)
+  const confirmedRef = useRef(false)
+
+  useEffect(() => {
+    const node = ref.current
+    if (!node) return
+    if (open && !node.open) node.showModal()
+    if (!open && node.open) node.close()
+  }, [open])
+
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const next = value.trim()
+    if (!next) return
+    confirmedRef.current = true
+    onConfirm(next)
+  }
+
+  return (
+    <dialog
+      ref={ref}
+      className="app-dialog"
+      aria-labelledby={titleId}
+      onClose={() => {
+        if (!confirmedRef.current) onCancel()
+      }}
+    >
+      <h1 id={titleId}>{title}</h1>
+      <form onSubmit={submit}>
+        <label htmlFor={inputId}>{label}</label>
+        <input
+          id={inputId}
+          value={value}
+          autoFocus
+          onChange={(event) => setValue(event.target.value)}
+        />
+        <div className="actions">
+          <button type="button" onClick={onCancel}>Cancel</button>
+          <button className="primary" type="submit">{confirmLabel}</button>
+        </div>
+      </form>
+    </dialog>
+  )
 }
 
 export default function App() {
@@ -103,15 +243,19 @@ export default function App() {
   if (!ready) {
     return (
       <div className="app-shell">
-        <p className="empty">Opening Stillnote…</p>
+        <a className="skip-link" href="#main-content" onClick={skipToMain}>Skip to main content</a>
+        <main id="main-content" tabIndex={-1}>
+          <p className="empty" aria-live="polite">Opening Stillnote…</p>
+        </main>
       </div>
     )
   }
 
   return (
     <div className="app-shell">
-      {offline ? <div className="banner">You are offline. Already imported notes stay readable and editable in this browser.</div> : null}
-      {storageMessage ? <div className="banner error">{storageMessage}</div> : null}
+      <a className="skip-link" href="#main-content" onClick={skipToMain}>Skip to main content</a>
+      {offline ? <div className="banner" role="status">You are offline. Already imported notes stay readable and editable in this browser.</div> : null}
+      {storageMessage ? <div className="banner error" role="alert">{storageMessage}</div> : null}
       <header className="topbar">
         <Link className="brand" to={liveNotes(library).length ? '/library' : '/'}>{APP_NAME}</Link>
         <nav className="menu" aria-label="Primary">
@@ -146,6 +290,7 @@ function Landing({ library, onImported }: { library: LibraryState; onImported: (
   const [conflicts, setConflicts] = useState<ImportConflict[]>([])
   const [resolutions, setResolutions] = useState<Record<string, 'keep' | 'replace'>>({})
   const [drag, setDrag] = useState(false)
+  const [importStatus, setImportStatus] = useState('')
   const zipInput = useRef<HTMLInputElement>(null)
   const folderInput = useRef<HTMLInputElement>(null)
   const mdInput = useRef<HTMLInputElement>(null)
@@ -155,9 +300,11 @@ function Landing({ library, onImported }: { library: LibraryState; onImported: (
     setError(null)
     setPreview(null)
     setConflicts([])
+    setImportStatus('')
     if (files.length === 0) return
     try {
       setProgress({ done: 0, total: 1, label: 'Reading files' })
+      setImportStatus('Reading files')
       if (files.length === 1 && !files[0]?.webkitRelativePath) {
         const file = files[0]!
         assertImportableName(file)
@@ -173,7 +320,8 @@ function Landing({ library, onImported }: { library: LibraryState; onImported: (
       finishPreview(next)
     } catch (err) {
       setProgress(null)
-      setError(err instanceof ImportError ? err.message : 'Stillnote could not read that input. Expected a Mem Markdown ZIP, an unzipped folder, or .md files.')
+      setImportStatus('')
+      setError(err instanceof ImportError ? err.message : 'Stillnote could not read that input. Choose a Mem Markdown ZIP, an unzipped folder, or .md files, then try again.')
     }
   }
 
@@ -183,25 +331,29 @@ function Landing({ library, onImported }: { library: LibraryState; onImported: (
     setConflicts(plan.conflicts)
     setResolutions(Object.fromEntries(plan.conflicts.map((conflict) => [conflict.path, 'keep'])))
     setProgress(null)
+    setImportStatus('Import preview ready. Nothing is saved until you click Import.')
   }
 
   const commit = async () => {
     if (!preview) return
     try {
       setProgress({ done: 0, total: preview.notes.length, label: 'Saving to this browser' })
+      setImportStatus('Saving to this browser')
       await commitPreview(preview, library, resolutions, (done, total) =>
         setProgress({ done, total, label: 'Saving to this browser' }),
       )
       await onImported()
       setPreview(null)
       setProgress(null)
+      setImportStatus('Import saved to this browser')
       navigate('/library')
     } catch (err) {
       setProgress(null)
+      setImportStatus('')
       const quota = err instanceof DOMException && (err.name === 'QuotaExceededError' || err.name === 'NS_ERROR_DOM_QUOTA_REACHED')
       setError(quota
         ? 'This browser is out of storage. Export what you can, free space, then import again. Notes already loaded stay readable.'
-        : 'Import could not be saved. Notes already in the library stay readable.')
+        : 'Import could not be saved. Notes already in the library stay readable. Click Import to try again.')
     }
   }
 
@@ -213,7 +365,7 @@ function Landing({ library, onImported }: { library: LibraryState; onImported: (
   }
 
   return (
-    <main className="landing">
+    <main className="landing" id="main-content" tabIndex={-1}>
       <section className="hero">
         <h1>Import a Mem export</h1>
         <p className="lede">Drop the ZIP from Mem’s My Computer export. Notes, collections, links, and attachments stay in this browser.</p>
@@ -227,18 +379,24 @@ function Landing({ library, onImported }: { library: LibraryState; onImported: (
         <p><strong>Import your Mem export (ZIP)</strong></p>
         <p className="muted">Also accepts an unzipped export folder or loose .md files. Parsing stays in this browser.</p>
         <div className="actions">
-          <button className="primary" type="button" onClick={() => zipInput.current?.click()}>Choose ZIP file</button>
-          <button type="button" onClick={() => folderInput.current?.click()}>Choose unzipped folder</button>
-          <button type="button" onClick={() => mdInput.current?.click()}>Choose Markdown files</button>
-          <button type="button" onClick={() => {
+          <button className="primary" type="button" disabled={Boolean(progress)} onClick={() => zipInput.current?.click()}>Choose ZIP file</button>
+          <button type="button" disabled={Boolean(progress)} onClick={() => folderInput.current?.click()}>Choose unzipped folder</button>
+          <button type="button" disabled={Boolean(progress)} onClick={() => mdInput.current?.click()}>Choose Markdown files</button>
+          <button type="button" disabled={Boolean(progress)} onClick={() => {
+            setError(null)
+            setImportStatus('Reading files')
             const bytes = buildSmallZip()
             void previewZip(bytes, 'stillnote-sample.zip', (done, total, label) => setProgress({ done, total, label }))
               .then(finishPreview)
-              .catch((err: unknown) => setError(err instanceof Error ? err.message : 'Sample import failed'))
+              .catch((err: unknown) => {
+                setProgress(null)
+                setImportStatus('')
+                setError(err instanceof Error ? err.message : 'The sample export could not be read. Click Try sample export and try again.')
+              })
           }}>Try sample export</button>
         </div>
         <p className="sample-note">{SAMPLE_LABEL}</p>
-        <input ref={zipInput} hidden type="file" accept=".zip,.enex,.md,application/zip" onChange={(event) => void parseFiles([...(event.target.files ?? [])])} />
+        <input ref={zipInput} className="visually-hidden" tabIndex={-1} type="file" accept=".zip,.enex,.md,application/zip" aria-label="Choose ZIP file" onChange={(event) => void parseFiles([...(event.target.files ?? [])])} />
         <input
           ref={(node) => {
             folderInput.current = node
@@ -247,27 +405,38 @@ function Landing({ library, onImported }: { library: LibraryState; onImported: (
               node.setAttribute('directory', '')
             }
           }}
-          hidden
+          className="visually-hidden"
+          tabIndex={-1}
           type="file"
           multiple
+          aria-label="Choose unzipped folder"
           onChange={(event) => void parseFiles([...(event.target.files ?? [])])}
         />
-        <input ref={mdInput} hidden type="file" accept=".md,.markdown,text/markdown" multiple onChange={(event) => void parseFiles([...(event.target.files ?? [])])} />
+        <input ref={mdInput} className="visually-hidden" tabIndex={-1} type="file" accept=".md,.markdown,text/markdown" multiple aria-label="Choose Markdown files" onChange={(event) => void parseFiles([...(event.target.files ?? [])])} />
       </div>
-      {progress ? (
-        <div className="progress-block">
-          <p>{progress.label} ({progress.done}/{progress.total})</p>
-          <div className="progress"><span style={{ width: `${Math.round((progress.done / Math.max(progress.total, 1)) * 100)}%` }} /></div>
+      <div className="progress-block" aria-live="polite">
+        {progress ? (
+          <>
+            <p>{progress.label} ({progress.done}/{progress.total})</p>
+            <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.done} aria-label={progress.label}>
+              <span style={{ width: `${Math.round((progress.done / Math.max(progress.total, 1)) * 100)}%` }} />
+            </div>
+          </>
+        ) : importStatus ? <p>{importStatus}</p> : null}
+      </div>
+      {error ? (
+        <div className="banner error" role="alert">
+          <p>{error}</p>
+          <button type="button" onClick={() => setError(null)}>Dismiss error</button>
         </div>
       ) : null}
-      {error ? <div className="banner error" role="alert">{error}</div> : null}
       {preview ? (
         <PreviewCard
           preview={preview}
           conflicts={conflicts}
           resolutions={resolutions}
           onResolve={(path, choice) => setResolutions((current) => ({ ...current, [path]: choice }))}
-          onCancel={() => { setPreview(null); setConflicts([]) }}
+          onCancel={() => { setPreview(null); setConflicts([]); setImportStatus('') }}
           onImport={() => void commit()}
         />
       ) : null}
@@ -361,6 +530,9 @@ function LibraryScreen({
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<SortOrder>('edited')
   const [showCollections, setShowCollections] = useState(false)
+  const [creatingCollection, setCreatingCollection] = useState(false)
+  const [exportStatus, setExportStatus] = useState('')
+  const [exporting, setExporting] = useState(false)
   const displayPane = notePath ? 'note' : showCollections ? 'collections' : 'list'
   const searchRef = useRef<HTMLInputElement>(null)
   const notes = trash ? library.notes.filter((note) => note.trashed) : liveNotes(library)
@@ -396,92 +568,106 @@ function LibraryScreen({
     return () => window.removeEventListener('keydown', onKey)
   }, [library.notes, navigate, onChange])
 
-  const exportAll = async () => {
-    const zip = await exportLibraryZip(library)
-    downloadBlob(zipBlob(zip), exportFileName())
+  const exportAll = () => {
+    void exportLibraryWithStatus(library, setExportStatus, setExporting)
   }
 
   const paneClass = displayPane === 'collections' ? 'show-collections' : displayPane === 'note' ? 'show-note' : 'show-list'
+  const searchSummary = query.trim()
+    ? (hits.length === 0 ? `No notes match ${query.trim()}.` : `${hits.length} ${hits.length === 1 ? 'note matches' : 'notes match'} ${query.trim()}.`)
+    : ''
+  const listedNotes = query.trim()
+    ? hits.map((hit) => library.notes.find((note) => note.id === hit.id)).filter((note): note is NoteRecord => Boolean(note))
+    : filtered
 
   return (
-    <div className={`library ${paneClass}`}>
+    <main id="main-content" tabIndex={-1} className={`library ${paneClass}`}>
+      <h1 className="visually-hidden">{trash ? 'Trash' : 'Library'}</h1>
       <aside className="sidebar">
         <div className="pane-header">
-          <strong>Collections</strong>
+          <h2 className="pane-title">Collections</h2>
           <button className="mobile-only" type="button" onClick={() => setShowCollections(false)}>Show notes</button>
         </div>
-        <button className={`nav${collectionId === 'all' && !trash ? ' active' : ''}`} type="button" onClick={() => { navigate('/library'); setShowCollections(false) }}>All notes ({liveNotes(library).length})</button>
+        <button className={`nav${collectionId === 'all' && !trash ? ' active' : ''}`} type="button" aria-current={collectionId === 'all' && !trash ? 'page' : undefined} onClick={() => { navigate('/library'); setShowCollections(false) }}>All notes (<span className="tabular">{liveNotes(library).length}</span>)</button>
         {library.collections.map((collection) => {
           const count = liveNotes(library).filter((note) => note.collections.includes(collection.id)).length
+          const active = collectionId === collection.id
           return (
             <button
               key={collection.id}
-              className={`nav${collectionId === collection.id ? ' active' : ''}`}
+              className={`nav${active ? ' active' : ''}`}
               type="button"
+              aria-current={active ? 'page' : undefined}
               onClick={() => { navigate(`/library/${encodeURIComponent(collection.id)}`); setShowCollections(false) }}
             >
-              {collection.name} ({count})
+              {collection.name} (<span className="tabular">{count}</span>)
             </button>
           )
         })}
-        <button className={`nav${collectionId === 'none' ? ' active' : ''}`} type="button" onClick={() => { navigate('/library/none'); setShowCollections(false) }}>
-          No collection ({liveNotes(library).filter((note) => note.collections.length === 0).length})
+        <button className={`nav${collectionId === 'none' ? ' active' : ''}`} type="button" aria-current={collectionId === 'none' ? 'page' : undefined} onClick={() => { navigate('/library/none'); setShowCollections(false) }}>
+          No collection (<span className="tabular">{liveNotes(library).filter((note) => note.collections.length === 0).length}</span>)
         </button>
-        <button className={`nav${trash ? ' active' : ''}`} type="button" onClick={() => { navigate('/trash'); setShowCollections(false) }}>
-          Trash ({library.notes.filter((note) => note.trashed).length})
+        <button className={`nav${trash ? ' active' : ''}`} type="button" aria-current={trash ? 'page' : undefined} onClick={() => { navigate('/trash'); setShowCollections(false) }}>
+          Trash (<span className="tabular">{library.notes.filter((note) => note.trashed).length}</span>)
         </button>
         <div className="pane-header">
-          <button type="button" onClick={() => {
-            const name = window.prompt('New collection name')
-            if (!name?.trim()) return
-            void createCollection(name.trim()).then(() => onChange())
-          }}>New collection</button>
+          <button type="button" onClick={() => setCreatingCollection(true)}>New collection</button>
         </div>
       </aside>
       <section className="note-list">
         <div className="toolbar">
           <button className="mobile-only" type="button" onClick={() => setShowCollections(true)}>Show collections</button>
-          <div className="search-box">
+          <search className="search-box">
             <label className="search-label" htmlFor="note-search">Search</label>
             <input
               id="note-search"
               ref={searchRef}
+              type="search"
               value={query}
               aria-label="Search notes"
               onChange={(event) => setQuery(event.target.value)}
             />
+          </search>
+          <div className="sort-box">
+            <label className="search-label" htmlFor="note-sort">Sort</label>
+            <select id="note-sort" aria-label="Sort notes" value={sort} onChange={(event) => setSort(event.target.value as SortOrder)}>
+              <option value="edited">Recently edited</option>
+              <option value="title">Title A–Z</option>
+              <option value="imported">Import order</option>
+            </select>
           </div>
-          <select aria-label="Sort notes" value={sort} onChange={(event) => setSort(event.target.value as SortOrder)}>
-            <option value="edited">Recently edited</option>
-            <option value="title">Title A–Z</option>
-            <option value="imported">Import order</option>
-          </select>
-          <button className="primary desktop-only" type="button" onClick={() => {
-            void createNote(library.notes).then(async (note) => {
-              await onChange()
-              navigate(`/note/${encodeURIComponent(note.path)}`)
-            })
-          }}>New note</button>
-          <button type="button" onClick={() => void exportAll()}>Export library ZIP</button>
+          <div className="capture-box desktop-only">
+            <label className="search-label" htmlFor="quick-capture">Quick capture</label>
+            <button id="quick-capture" className="primary" type="button" aria-label="New note" onClick={() => {
+              void createNote(library.notes).then(async (note) => {
+                await onChange()
+                navigate(`/note/${encodeURIComponent(note.path)}`)
+              })
+            }}>New note</button>
+          </div>
+          <button type="button" disabled={exporting} onClick={exportAll}>Export library ZIP</button>
         </div>
+        <p className="visually-hidden" aria-live="polite">{searchSummary}</p>
+        <p className="status-line" aria-live="polite">{exportStatus}</p>
         {query.trim() && hits.length === 0 ? (
           <div className="empty">
             <p>No notes match “{query.trim()}”.</p>
             <button type="button" onClick={() => setQuery('')}>Clear search</button>
           </div>
         ) : null}
-        {(query.trim() ? hits.map((hit) => library.notes.find((note) => note.id === hit.id)).filter((note): note is NoteRecord => Boolean(note)) : filtered).map((note) => (
+        {listedNotes.map((note) => (
           <button
             key={note.id}
             className={`note-row${selected?.id === note.id ? ' active' : ''}`}
             type="button"
+            aria-current={selected?.id === note.id ? 'page' : undefined}
             onClick={() => { navigate(`/note/${encodeURIComponent(note.path)}`); setShowCollections(false) }}
           >
             <strong>{displayTitle(note, notes)}</strong>
             {query.trim() ? <small><Highlighted text={hits.find((hit) => hit.id === note.id)?.snippet ?? ''} query={query} /></small> : <small>{note.path}</small>}
           </button>
         ))}
-        {!query.trim() && filtered.length === 0 ? <p className="empty">{trash ? 'Trash is empty.' : 'No notes in this view.'}</p> : null}
+        {!query.trim() && filtered.length === 0 ? <p className="empty">{trash ? 'Trash is empty. Restore a note from here after you move it to Trash.' : 'No notes in this view. Create one with New note, or import a Mem export.'}</p> : null}
       </section>
       <section className="note-pane">
         {selected ? (
@@ -506,7 +692,20 @@ function LibraryScreen({
           navigate(`/note/${encodeURIComponent(note.path)}`)
         })
       }}>New note</button>
-    </div>
+      <PromptDialog
+        key={creatingCollection ? 'new-collection-open' : 'new-collection-closed'}
+        open={creatingCollection}
+        title="New collection"
+        label="Collection name"
+        initialValue=""
+        confirmLabel="Create collection"
+        onConfirm={(name) => {
+          setCreatingCollection(false)
+          void createCollection(name).then(() => onChange())
+        }}
+        onCancel={() => setCreatingCollection(false)}
+      />
+    </main>
   )
 }
 
@@ -527,6 +726,7 @@ function NotePane({
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(note.markdown)
   const [status, setStatus] = useState<SaveStatus>('saved')
+  const [deleteOpen, setDeleteOpen] = useState(false)
   const saveTimer = useRef<number | null>(null)
   const draftRef = useRef(draft)
   const blobUrls = useMemo(() => new Map<string, string>(), [])
@@ -585,16 +785,17 @@ function NotePane({
     <>
       <div className="toolbar">
         <button className="mobile-only" type="button" onClick={() => { void flush(); onBack() }}>Back to notes</button>
-        <strong>{note.title}</strong>
-        <span className="muted">{statusLabel}</span>
+        <h2 className="note-title">{note.title}</h2>
+        <span className="muted" aria-live="polite">{statusLabel}</span>
         {!trash ? <button type="button" onClick={() => { if (editing) void flush(); setEditing((value) => !value) }}>{editing ? 'Read note' : 'Edit note'}</button> : null}
         <button type="button" onClick={() => downloadBlob(new Blob([singleNoteMarkdown(note)], { type: 'text/markdown' }), singleNoteFileName(note))}>Export note file</button>
         {!trash ? <button type="button" onClick={() => { void trashNote(note).then(() => onChange()).then(() => navigate('/library')) }}>Move to Trash</button> : null}
         {trash ? <button type="button" onClick={() => { void restoreNote(note).then(() => onChange()).then(() => navigate('/library')) }}>Restore note</button> : null}
-        {trash ? <button className="danger" type="button" onClick={() => {
-          if (!window.confirm('Permanently delete this note? This cannot be undone.')) return
-          void permanentlyDeleteNote(note.id).then(() => onChange()).then(() => navigate('/trash'))
-        }}>Delete note forever</button> : null}
+        {trash ? (
+          <div className="danger-actions">
+            <button className="danger" type="button" onClick={() => setDeleteOpen(true)}>Delete note forever</button>
+          </div>
+        ) : null}
       </div>
       {!trash ? (
         <div className="toolbar">
@@ -622,7 +823,10 @@ function NotePane({
       ) : null}
       {editing ? (
         <div className="editor-wrap editor-split">
-          <textarea aria-label="Markdown editor" autoFocus value={draft} onChange={(event) => onDraft(event.target.value)} />
+          <div className="editor-field">
+            <label className="search-label" htmlFor="markdown-editor">Markdown</label>
+            <textarea id="markdown-editor" aria-label="Markdown editor" autoFocus value={draft} onChange={(event) => onDraft(event.target.value)} />
+          </div>
           <div className="reader preview-pane" dangerouslySetInnerHTML={{ __html: html }} onClick={(event) => onNoteClick(event, navigate)} />
         </div>
       ) : (
@@ -635,11 +839,24 @@ function NotePane({
             {item.kind === 'note' ? (
               <Link to={`/note/${encodeURIComponent(item.path)}`}>{item.title}</Link>
             ) : (
-              <Link to={`/library/${encodeURIComponent(item.id)}`}>Collection: {item.title}</Link>
+              <Link to={`/library/${encodeURIComponent(item.id)}`}>{item.title} collection</Link>
             )}
           </div>
         ))}
       </div>
+      <ConfirmDialog
+        open={deleteOpen}
+        title="Delete note forever"
+        message="This removes the note from this browser. You cannot undo this."
+        confirmLabel="Delete note forever"
+        cancelLabel="Keep note"
+        danger
+        onConfirm={() => {
+          setDeleteOpen(false)
+          void permanentlyDeleteNote(note.id).then(() => onChange()).then(() => navigate('/trash'))
+        }}
+        onCancel={() => setDeleteOpen(false)}
+      />
     </>
   )
 }
@@ -662,8 +879,13 @@ function onNoteClick(event: MouseEvent<HTMLElement>, navigate: ReturnType<typeof
 
 function SettingsScreen({ library, onChange }: { library: LibraryState; onChange: () => Promise<LibraryState> }) {
   const navigate = useNavigate()
+  const [exportStatus, setExportStatus] = useState('')
+  const [exporting, setExporting] = useState(false)
+  const [renameTarget, setRenameTarget] = useState<CollectionRecord | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<CollectionRecord | null>(null)
+  const [wipeOpen, setWipeOpen] = useState(false)
   return (
-    <main className="settings">
+    <main className="settings" id="main-content" tabIndex={-1}>
       <h1>Settings</h1>
       <section>
         <h2>Storage in this browser</h2>
@@ -671,40 +893,74 @@ function SettingsScreen({ library, onChange }: { library: LibraryState; onChange
         <p>Storage engine: {usingMemoryStore() ? 'in-memory fallback' : 'IndexedDB'}.</p>
         {library.meta.exportReport ? <p><Link to="/report">Open export-report.md</Link></p> : <p className="muted">No export-report.md was imported.</p>}
         <div className="actions">
-          <button type="button" onClick={() => {
-            void exportLibraryZip(library).then((zip) => downloadBlob(zipBlob(zip), exportFileName()))
+          <button type="button" disabled={exporting} onClick={() => {
+            void exportLibraryWithStatus(library, setExportStatus, setExporting)
           }}>Export library ZIP</button>
         </div>
+        <p className="status-line" aria-live="polite">{exportStatus}</p>
       </section>
       <section>
         <h2>Collections</h2>
-        {library.collections.length === 0 ? <p className="muted">No collections yet.</p> : (
+        {library.collections.length === 0 ? <p className="muted">No collections yet. Create one from the library.</p> : (
           <div className="collection-admin">
             {library.collections.map((collection) => (
               <div className="collection-admin-row" key={collection.id}>
                 <span>{collection.name}</span>
-                <button type="button" onClick={() => {
-                  const name = window.prompt('Rename collection', collection.name)
-                  if (!name?.trim()) return
-                  void renameCollection(collection, name.trim(), library.notes).then(() => onChange())
-                }}>Rename collection</button>
-                <button type="button" onClick={() => {
-                  if (!window.confirm(`Delete collection “${collection.name}”? Notes stay in the library.`)) return
-                  void removeCollection(collection, library.notes).then(() => onChange())
-                }}>Delete collection</button>
+                <button type="button" onClick={() => setRenameTarget(collection)}>Rename collection</button>
+                <button type="button" onClick={() => setDeleteTarget(collection)}>Delete collection</button>
               </div>
             ))}
           </div>
         )}
       </section>
-      <section>
+      <section className="danger-zone">
         <h2>Delete all my data from this browser</h2>
         <p>This removes notes, collections, attachments, and import metadata from Stillnote in this browser.</p>
-        <button className="danger" type="button" onClick={() => {
-          if (!window.confirm('Delete all Stillnote data from this browser?')) return
-          void wipeLibrary().then(() => onChange()).then(() => navigate('/'))
-        }}>Delete all my data</button>
+        <button className="danger" type="button" onClick={() => setWipeOpen(true)}>Delete all my data</button>
       </section>
+      <PromptDialog
+        key={renameTarget ? `rename-${renameTarget.id}` : 'rename-closed'}
+        open={Boolean(renameTarget)}
+        title="Rename collection"
+        label="Collection name"
+        initialValue={renameTarget?.name ?? ''}
+        confirmLabel="Rename collection"
+        onConfirm={(name) => {
+          const collection = renameTarget
+          setRenameTarget(null)
+          if (!collection) return
+          void renameCollection(collection, name, library.notes).then(() => onChange())
+        }}
+        onCancel={() => setRenameTarget(null)}
+      />
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="Delete collection"
+        message={deleteTarget ? `Delete collection “${deleteTarget.name}”? Notes stay in the library.` : ''}
+        confirmLabel="Delete collection"
+        cancelLabel="Keep collection"
+        danger
+        onConfirm={() => {
+          const collection = deleteTarget
+          setDeleteTarget(null)
+          if (!collection) return
+          void removeCollection(collection, library.notes).then(() => onChange())
+        }}
+        onCancel={() => setDeleteTarget(null)}
+      />
+      <ConfirmDialog
+        open={wipeOpen}
+        title="Delete all my data from this browser"
+        message="This removes notes, collections, attachments, and import metadata from Stillnote in this browser. You cannot undo this."
+        confirmLabel="Delete all my data"
+        cancelLabel="Keep my data"
+        danger
+        onConfirm={() => {
+          setWipeOpen(false)
+          void wipeLibrary().then(() => onChange()).then(() => navigate('/'))
+        }}
+        onCancel={() => setWipeOpen(false)}
+      />
     </main>
   )
 }
@@ -716,33 +972,33 @@ function PricingScreen({ compact = false }: { compact?: boolean }) {
       <div className="price-now">
         <p className="price-amount">$0</p>
         <div>
-          <h3>Free local tier</h3>
+          <h2>Free local tier</h2>
           <p>Import, browse, search, edit, and export in this browser. This is the launch tier. No checkout.</p>
         </div>
       </div>
       <div className="price-later">
         <div>
-          <h3>Continuity, $9/mo planned</h3>
+          <h2>Continuity, $9/mo planned</h2>
           <p>Hosted sync across devices, automatic backups, and larger storage. Coming soon. No checkout in v1.</p>
         </div>
         <div>
-          <h3>Archive, $29 once planned</h3>
+          <h2>Archive, $29 once planned</h2>
           <p>Optional one-time hosted backup of an imported library plus a clean export. Coming soon. No payment flow in v1.</p>
         </div>
       </div>
       <div className="faq">
-        <h3>FAQ</h3>
+        <h2>FAQ</h2>
         <p>Stillnote is independent and not affiliated with or endorsed by Mem.</p>
         <p>This version stores notes only in this browser. There are no accounts, no AI chat, and no server upload of your export.</p>
       </div>
     </>
   )
-  return compact ? <section className="pricing-block">{body}</section> : <main className="pricing">{body}</main>
+  return compact ? <section className="pricing-block">{body}</section> : <main className="pricing" id="main-content" tabIndex={-1}>{body}</main>
 }
 
 function ReportScreen({ report }: { report: string | null }) {
   return (
-    <main className="report">
+    <main className="report" id="main-content" tabIndex={-1}>
       <h1>Export report</h1>
       {report ? <pre>{report}</pre> : <p>No export-report.md was imported.</p>}
     </main>
